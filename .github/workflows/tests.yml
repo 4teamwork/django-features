@@ -9,15 +9,27 @@ concurrency:
 
 jobs:
   test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - django: "4.2"
+            python: "3.12"
+          - django: "5.2"
+            python: "3.13"
+          - django: "6.0"
+            python: "3.13"
+          - django: "6.1"
+            python: "3.13"
     runs-on: lotus-arc
     services:
       postgres:
-        image: postgres
+        image: postgres:17
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: django_features_testing
         ports:
-          - 5432:5432
+          - 5432/tcp
         options: >-
           --health-cmd pg_isready
           --health-interval 10s
@@ -29,18 +41,37 @@ jobs:
       - name: Setup python
         uses: actions/setup-python@v4
         with:
-          python-version: 3.13
+          python-version: ${{ matrix.python }}
       - name: Install poetry
         uses: abatilo/actions-poetry@v2
         with:
-          poetry-version: 2.1
-      - name: Install dependencies
-        run: poetry install
+          poetry-version: 2.1.4
+      - name: Install development tools
+        run: poetry install --only dev --no-root
+      - name: Install package with the requested Django version
+        env:
+          DJANGO_MINOR: ${{ matrix.django }}
+        run: |
+          poetry run python -m pip install . "Django~=${DJANGO_MINOR}.0"
+          poetry run python -m pip check
+          poetry run python - <<'PYTHON'
+          import os
+          import django
+
+          print("Django", django.get_version())
+          assert django.VERSION[:2] == tuple(map(int, os.environ["DJANGO_MINOR"].split(".")))
+          PYTHON
       - name: isort
+        if: matrix.django == '6.1'
         run: poetry run isort --check-only --quiet --settings pyproject.toml .
       - name: flake8
+        if: matrix.django == '6.1'
         run: poetry run flake8
       - name: black
+        if: matrix.django == '6.1'
         run: poetry run black --check --config pyproject.toml .
-      - name: test
-        run: DJANGO_CONFIGURATION=Testing poetry run pytest
+      - name: Run tests with migrations
+        env:
+          DJANGO_CONFIGURATION: Testing
+          DJANGO_DATABASE_PORT: ${{ job.services.postgres.ports[5432] }}
+        run: poetry run pytest --migrations
