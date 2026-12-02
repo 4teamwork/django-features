@@ -4,6 +4,7 @@ from datetime import timezone
 
 from constance.test import override_config
 from django.contrib.contenttypes.models import ContentType
+from django.http import QueryDict
 from rest_framework.exceptions import ErrorDetail
 from rest_framework.exceptions import ValidationError
 
@@ -306,6 +307,7 @@ class MappingSerializerTestCase(APITestCase):
     def test_list_mapping_serializer_validation_error(self) -> None:
         data = [
             {"external_lastname": "Boss"},
+            {"external_firstname": "Valid", "external_lastname": "Person"},
             {"external_lastname": "Muster"},
         ]
 
@@ -324,6 +326,7 @@ class MappingSerializerTestCase(APITestCase):
                         )
                     ]
                 },
+                {},
                 {
                     "firstname": [
                         ErrorDetail(
@@ -334,6 +337,21 @@ class MappingSerializerTestCase(APITestCase):
                 },
             ],
         )
+
+    @override_config(MODEL_MAPPING_FIELD=MODEL_MAPPING_FIELD)
+    def test_form_list_errors_match_input_rows(self) -> None:
+        data = QueryDict("[0]firstname=Valid&[0]lastname=Person&[1]lastname=Muster")
+        serializer = PersonMappingSerializer(data=data, many=True)
+        self.assertFalse(serializer.is_valid())
+        self.assertEqual(len(serializer.errors), 2)
+        self.assertEqual(serializer.errors[0], {})
+        self.assertEqual(serializer.errors[1]["firstname"][0].code, "required")
+
+    @override_config(MODEL_MAPPING_FIELD=MODEL_MAPPING_FIELD)
+    def test_list_level_error_retains_its_key(self) -> None:
+        serializer = PersonMappingSerializer(data=[], many=True, allow_empty=False)
+        self.assertFalse(serializer.is_valid())
+        self.assertEqual(serializer.errors["non_field_errors"][0].code, "empty")
 
     @override_config(MODEL_MAPPING_FIELD=MODEL_MAPPING_FIELD)
     def test_configured_value_dictionary_and_id_fallback(self) -> None:

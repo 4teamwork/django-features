@@ -7,6 +7,7 @@ from django.db import models
 from rest_framework import serializers
 from rest_framework.fields import empty
 from rest_framework.relations import ManyRelatedField
+from rest_framework.utils import html
 
 from django_features.custom_fields.serializers import CustomFieldBaseModelSerializer
 from django_features.fields import UUIDRelatedField
@@ -290,6 +291,22 @@ class ListDataMappingSerializer(serializers.ListSerializer, DataMappingSerialize
 
     def map_data(self, initial_data: Any) -> Any:
         return self.child.map_data(initial_data)
+
+    def to_internal_value(self, data: Any) -> list[Any]:
+        if html.is_html_input(data):
+            data = html.parse_html_list(data, default=[])
+        try:
+            return super().to_internal_value(data)
+        except serializers.ValidationError as exc:
+            # DRF 3.18 indexes item errors by position. Mapping clients expect
+            # one entry per input row, including an empty dict for valid rows.
+            if isinstance(exc.detail, dict) and all(
+                isinstance(index, int) for index in exc.detail
+            ):
+                raise serializers.ValidationError(
+                    [exc.detail.get(index, {}) for index in range(len(data))]
+                ) from exc
+            raise
 
     def map_list_data(self, initial_data: Any) -> Any:
         if not isinstance(initial_data, list):
