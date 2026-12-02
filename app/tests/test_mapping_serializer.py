@@ -348,6 +348,12 @@ class MappingSerializerTestCase(APITestCase):
         self.assertEqual(serializer.errors[1]["firstname"][0].code, "required")
 
     @override_config(MODEL_MAPPING_FIELD=MODEL_MAPPING_FIELD)
+    def test_list_level_error_retains_its_key(self) -> None:
+        serializer = PersonMappingSerializer(data=[], many=True, allow_empty=False)
+        self.assertFalse(serializer.is_valid())
+        self.assertEqual(serializer.errors["non_field_errors"][0].code, "empty")
+
+    @override_config(MODEL_MAPPING_FIELD=MODEL_MAPPING_FIELD)
     def test_configured_value_dictionary_and_id_fallback(self) -> None:
         for key in ["value", "id"]:
             serializer = PersonMappingSerializer(
